@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive 4D Tesseract</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #050505; color: white; font-family: sans-serif; }
+        #ui { position: absolute; top: 10px; left: 10px; pointer-events: none; z-index: 10; }
+        .controls-group { pointer-events: auto; display: flex; gap: 10px; margin-top: 10px; }
+        button { 
+            padding: 8px 12px; 
+            background: #00ffcc; 
+            border: none; 
+            border-radius: 4px; 
+            cursor: pointer; 
+            font-weight: bold;
+            color: #050505;
+        }
+        button:hover { background: #00cca3; }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        Drag to rotate (3D) <br>
+        Scroll to rotate (4D - XW Plane)
+        <div class="controls-group">
+            <button id="resetBtn">Reset View</button>
+        </div>
+    </div>
+
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'https://unpkg.com/three@0.160.0/examples/jsm/controls/OrbitControls.js';
+
+        // --- Setup Scene ---
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 4;
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableZoom = false; 
+        
+        // --- 4D Math & Geometry ---
+        const vertices4D = [];
+        for (let i = 0; i < 16; i++) {
+            vertices4D.push([
+                i & 1 ? 1 : -1,
+                i & 2 ? 1 : -1,
+                i & 4 ? 1 : -1,
+                i & 8 ? 1 : -1
+            ]);
+        }
+
+        const edges = [];
+        for (let i = 0; i < 16; i++) {
+            for (let j = i + 1; j < 16; j++) {
+                let diff = i ^ j;
+                if (diff && (diff & (diff - 1)) === 0) edges.push([i, j]);
+            }
+        }
+
+        const geometry = new THREE.BufferGeometry();
+        const material = new THREE.LineBasicMaterial({ color: 0x00ffcc, transparent: true, opacity: 0.8 });
+        const lineSegments = new THREE.LineSegments(geometry, material);
+        scene.add(lineSegments);
+
+        let rotation4D = 0;
+
+        // --- Projection Logic ---
+        function project4D() {
+            const positions = [];
+            vertices4D.forEach(v => {
+                let [x, y, z, w] = v;
+                const cosR = Math.cos(rotation4D);
+                const sinR = Math.sin(rotation4D);
+                const xRot = x * cosR - w * sinR;
+                const wRot = x * sinR + w * cosR;
+                const distance = 2; 
+                const factor = 1 / (distance - wRot);
+                positions.push(xRot * factor, y * factor, z * factor);
+            });
+
+            const linePositions = [];
+            edges.forEach(([start, end]) => {
+                linePositions.push(positions[start * 3], positions[start * 3 + 1], positions[start * 3 + 2]);
+                linePositions.push(positions[end * 3], positions[end * 3 + 1], positions[end * 3 + 2]);
+            });
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(linePositions, 3));
+        }
+
+        // --- Interaction Fixes ---
+        // Prevents the browser/parent page from scrolling when using the wheel
+        window.addEventListener('wheel', (e) => {
+            e.preventDefault(); 
+            rotation4D += e.deltaY * 0.001;
+        }, { passive: false });
+
+        // Reset Logic
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            rotation4D = 0;
+            camera.position.set(0, 0, 4);
+            controls.reset();
+        });
+
+        function animate() {
+            requestAnimationFrame(animate);
+            project4D();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
